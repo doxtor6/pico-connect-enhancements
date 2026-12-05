@@ -1,0 +1,119 @@
+#define GESTURE_TESTING
+#include "driver_proxy.cpp"
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+#include <map>
+
+static int checks=0;
+static void check(bool b,const char* label) { ++checks; if(!b) throw std::runtime_error(label); }
+static void check(bool b,const std::string& label) { check(b,label.c_str()); }
+using Bones=std::array<VRBoneTransform_t,31>;
+static Bones hand(const std::array<float,4>& bend) {
+    Bones b{}; for(auto& bone:b) bone.orientation.w=1;
+    for(int f=0;f<4;++f) {
+        int p=7+5*f; b[p].position.v[0]=float(f)*0.02f;
+        b[p].position.v[1]=0.06f;
+        for(int j=1;j<=3;++j) b[p+j].position.v[1]=0.025f;
+        for(int j=1;j<=2;++j) b[p+j].orientation={std::cos(bend[f]/2),std::sin(bend[f]/2),0,0};
+    }
+    return b;
+}
+static Bones fingerContact(int finger) {
+    auto b=hand({0,0,0,0});
+    std::array<gestures::Vec,26> p{}; std::array<float,4> curls{};
+    gestures::fingerCurls(b.data(),31,curls,&p);
+    auto tip=p[10+finger*5]; b[5].position={{tip.x,tip.y,tip.z+0.006f,1}};
+    return b;
+}
+static Bones fiveFingerContact() {
+    auto b=hand({0,0,0,0});
+    gestures::Vec target{.03f,.12f,0};
+    for(int finger=0;finger<4;++finger) {
+        int base=7+5*finger;
+        auto tip=target;tip.x+=(finger-1.5f)*.002f;
+        gestures::Vec start{b[base].position.v[0],b[base].position.v[1],b[base].position.v[2]};
+        auto step=(tip-start)*(1.0f/3);
+        for(int joint=1;joint<=3;++joint) b[base+joint].position={{step.x,step.y,step.z,1}};
+    }
+    b[5].position={{target.x,target.y,.006f,1}};
+    return b;
+}
+class FakeInput final : public DriverInput004 {
+public:
+    std::unordered_map<Handle,float> scalars;
+    std::unordered_map<Handle,bool> booleans;
+    int skeletonCalls=0;
+    const VRBoneTransform_t* lastSkeleton=nullptr;
+    Handle next=100;
+    std::unordered_map<Handle,HmdMatrix34_t> poses;
+    std::vector<std::string> events;
+    std::vector<Container> poseContainers;
+    std::vector<std::string> posePaths;
+    bool failPoseCreate=false,failPoseUpdate=false;
+    EVRInputError CreateBooleanComponent(Container,const char*,Handle* h) override { *h=next++; return VRInputError_None; }
+    EVRInputError UpdateBooleanComponent(Handle h,bool b,double) override { booleans[h]=b; return VRInputError_None; }
+    EVRInputError CreateScalarComponent(Container,const char*,Handle* h,EVRScalarType,EVRScalarUnits) override { *h=next++; return VRInputError_None; }
+    EVRInputError UpdateScalarComponent(Handle h,float f,double) override { scalars[h]=f; events.push_back("scalar"); return VRInputError_None; }
+    EVRInputError CreateHapticComponent(Container,const char*,Handle* h) override { *h=next++; return VRInputError_None; }
+    EVRInputError CreateSkeletonComponent(Container,const char*,const char*,const char*,EVRSkeletalTrackingLevel,const VRBoneTransform_t*,uint32_t,Handle* h) override { *h=next++; return VRInputError_None; }
+    EVRInputError UpdateSkeletonComponent(Handle,EVRSkeletalMotionRange,const VRBoneTransform_t* b,uint32_t) override { ++skeletonCalls; lastSkeleton=b; return VRInputError_None; }
+    EVRInputError CreatePoseComponent(Container c,const char* p,Handle* h) override {
+        poseContainers.push_back(c); posePaths.emplace_back(p); if(failPoseCreate) return VRInputError_InvalidParam;
+        *h=next++; return VRInputError_None;
+    }
+    EVRInputError UpdatePoseComponent(Handle h,const HmdMatrix34_t* p,double) override {
+        if(failPoseUpdate) return VRInputError_InvalidParam;
+        poses[h]=*p; events.push_back("pose"); return VRInputError_None;
+    }
+    EVRInputError CreateEyeTrackingComponent(Container,const char*,Handle*) override { return VRInputError_InvalidParam; }
+    EVRInputError UpdateEyeTrackingComponent(Handle,const VREyeTrackingData_t*,double) override { return VRInputError_InvalidParam; }
+};
+class FakeProperties final : public IVRProperties {
+public:
+    std::unordered_map<Container,std::string> serials{{1,"PICO_HAND_LEFT"},{2,"PICO_HAND_RIGHT"},{3,"PICO_CONTROLLER_RIGHT"},{4,"OTHER_HAND"}};
+    ETrackedPropertyError ReadPropertyBatch(Container c,PropertyRead_t* r,uint32_t n) override {
+        for(uint32_t i=0;i<n;++i) {
+            auto s=serials.find(c);
+            if(s==serials.end()) r[i].eError=TrackedProp_UnknownProperty;
+            else { std::snprintf(static_cast<char*>(r[i].pvBuffer),r[i].unBufferSize,"%s",s->second.c_str()); r[i].eError=TrackedProp_Success; }
+        }
+        return TrackedProp_Success;
+    }
+    ETrackedPropertyError WritePropertyBatch(Container,PropertyWrite_t*,uint32_t) override { return TrackedProp_Success; }
+    const char* GetPropErrorNameFromEnum(ETrackedPropertyError) override { return "fake"; }
+    Container TrackedDeviceToPropertyContainer(TrackedDeviceIndex_t i) override { return i; }
+};
+class FakeLog final : public IVRDriverLog {
+public:
+    std::vector<std::string> lines;
+    void Log(const char* line) override { lines.emplace_back(line); }
+    bool contains(const char* text) const { for(auto& l:lines) if(l.find(text)!=std::string::npos) return true; return false; }
+};
+#include "timing_tests.h"
+#include "hand_ray_tests.h"
+#include "test_pose_host.h"
+#include "ray_engine_tests.h"
+#include "click_stabilizer_tests.h"
+#include "interface_routing_tests.h"
+#include "whole_hand_tests.h"
+#include "hand_filter_tests.h"
+#include "live_controls_tests.h"
+#include "palm_gesture_tests.h"
+static void smoke(const wchar_t* path) {
+    HMODULE dll=LoadLibraryExW(path,nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);
+    check(dll!=nullptr,"load wrapper with actual PICO dependencies");
+    auto factory=reinterpret_cast<Factory>(GetProcAddress(dll,"HmdDriverFactory"));
+    check(factory!=nullptr,"factory exported");
+    int error=0; auto provider=static_cast<IServerTrackedDeviceProvider*>(factory(IServerTrackedDeviceProvider_Version,&error));
+    check(provider!=nullptr,"actual PICO provider forwarded");
+    const char* const* versions=provider->GetInterfaceVersions();
+    check(versions!=nullptr,"MSVC PICO virtual interface callable from MinGW proxy");
+    int n=0; while(versions[n]&&n<64) ++n; check(n>0&&n<64,"valid PICO interface list");
+    error=0; check(factory("CodexUnknownInterface_999",&error)==nullptr,"unsupported interface forwarded correctly");
+}
+int wmain(int argc,wchar_t** argv) {
+    try { timingTests(); engineTests(); handRayTests(); rayEngineTests(); clickStabilizerUnitTests(); clickStabilizerEngineTests(); wholeHandTests(); handFilterTests(); handFilterIntegrationTests(); liveControlsTests(); palmGestureTests(); interfaceRoutingTests(); if(argc==2) smoke(argv[1]); std::cout<<"PASS: "<<checks<<" checks\n"; return 0; }
+    catch(const std::exception& e) { std::cerr<<"FAIL: "<<e.what()<<" (Win32="<<GetLastError()<<")\n"; return 1; }
+}

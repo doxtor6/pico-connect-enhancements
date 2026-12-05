@@ -1,0 +1,121 @@
+# PICO 手势与串流增强
+
+适用于 **PICO 互联（PICO Connect）** 的社区增强工具，改进 PC VR 中的裸手手势操作与桌面串流。
+
+> 非官方项目，与 PICO / 字节跳动无关。安装时会替换 PICO 互联的 SteamVR 驱动并代理一个 SDK 文件；安装前自动备份原文件，可一键卸载恢复。使用风险自负。
+
+![手势与射线](docs/images/panel-gestures.png)
+
+## 功能
+
+**手势与射线**
+- 左手掌心朝上 + 拇指食指捏合并保持 1 秒 → 打开 SteamVR Dashboard。
+- 右手食指捏合 → 扳机（点击、拖拽）。“捏合点击防偏移”让射线停在手指开始合拢前的位置，轻点不偏。
+- 右手握拳 → Grip 抓取。
+- 屏蔽 PICO 自带的手部模拟扳机、按键、摇杆和系统手势，避免误触。
+- 模拟手柄下倾角可调，方便 Dashboard / OVR Toolkit 中指向。
+- 修复 VRChat 中裸手射线无法交互的问题。
+
+**整手防抖**：对模拟手柄的位置与朝向做自适应（One Euro）滤波，静止更稳，快速移动仍跟手；手指骨骼保持原样。
+
+**桌面串流码率**：自定义 PICO 互联“电脑桌面”的目标码率（每个桌面 5–300 Mbps）。
+
+所有设置都在控制面板中实时调整，运行中的 SteamVR 约 1 秒内生效。实体手柄不受影响。
+
+| 整手防抖 | 桌面串流 |
+|---|---|
+| ![整手防抖](docs/images/panel-smoothing.png) | ![桌面串流](docs/images/panel-desktop.png) |
+
+## 兼容性
+
+| 本工具 | PICO 互联 |
+|---|---|
+| 1.4.x – 1.5.x | 20.6.7（串流服务 2.5.6.7） |
+| 1.3.4 | 20.6.5 |
+| 1.3.3 | 20.6.2 |
+
+安装器按 SHA-256 精确校验 PICO 组件。版本不匹配时会拒绝安装，不做任何修改。PICO 互联更新后需要等待本工具适配新版本。
+
+需要 Windows 10 / 11 64 位、SteamVR，以及 .NET Framework 4.x（Windows 自带）。
+
+## 安装
+
+1. 从 [Releases](../../releases) 下载 `PicoEnhancements.exe`。
+2. 完全退出 PICO 互联、SteamVR 和 VRChat。
+3. 运行 `PicoEnhancements.exe`，确认检测结果为“兼容”，点击 **安装 / 修复**（需要管理员权限；程序未签名，会提示未知发布者）。
+4. 重新启动 PICO 互联和 SteamVR。之后从桌面或开始菜单的“PICO 增强控制面板 / PICO 控制面板”快捷方式打开控制面板。
+
+卸载：控制面板 → 安装管理 → **卸载并恢复原版**，或在 Windows“应用”中卸载。
+
+PICO 互联更新会覆盖驱动文件。更新后如果手势失效，再运行一次安装 / 修复即可（前提是本工具已支持该版本）。
+
+## 从源码构建
+
+需要：
+- [WinLibs](https://winlibs.com/) MinGW-w64 x86_64 g++（支持 C++17；已用 16.2.0 msvcrt posix-seh 验证）
+- .NET Framework 4.x 自带的 `csc.exe`（`%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\`）
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-All.ps1 -Compiler "C:\mingw64\bin\g++.exe"
+```
+
+脚本依次构建手势驱动代理（`hand/`）与桌面 SDK 代理（`sdk/`），并运行它们的原生测试（约 2,700 项检查）。最后编译 C# 应用，输出 `app\build\PicoEnhancements.exe`。构建过程不安装任何东西，也不修改系统文件。
+
+安装器 / 控制面板自测需要匹配版本的原始 PICO 文件：
+
+```powershell
+app\build\PicoEnhancements.exe --self-test "<原始 driver_pico.dll>" "<原始 ps_pico_connect_external_sdk.dll>" "<短路径输出目录>" ["<旧版 PicoEnhancements.exe，测试升级>"]
+```
+
+### 适配新的 PICO 互联版本
+
+版本相关常量集中在 `app/InstallerCore.cs`（`Payload`）和 `sdk/desktop_proxy.cpp`。PICO 更新后运行下面的脚本重新定位这些值，填回上述文件，然后重新构建并跑完全部测试：
+
+```powershell
+pip install capstone pefile
+python -I tools\locate_offsets.py "C:\Program Files\PICO Connect TMP"
+```
+
+## 工作原理
+
+```
+SteamVR ──► driver_pico.dll（本工具 hand/，代理）──► driver_pico.codex-base.dll（PICO 原版驱动）
+                │  IVRDriverInput_003/_004、IVRServerDriverHost、IVRProperties 由代理接管：
+                │  · 读取 PICO 上报的手部骨骼，识别手势，生成扳机 / Grip / System 输入
+                │  · 屏蔽 PICO 自己模拟的手部按键；实体手柄输入原样转发
+                │  · 对手部姿态滤波、下倾，提供射线姿态
+PICO 互联 ──► ps_pico_connect_external_sdk.dll（本工具 sdk/，代理）──► 原版 SDK
+                   · 在桌面串流启动时改写目标码率
+```
+
+| 目录 | 内容 |
+|---|---|
+| `hand/` | SteamVR 驱动代理：手势识别（`gesture_math.h`、`palm_gesture.h`）、点击防偏移（`click_stabilizer.h`）、姿态滤波（`hand_pose_filter.h`）、射线（`hand_ray_*.h`），以及全部回归测试 |
+| `sdk/` | 桌面串流 SDK 代理与码率参数处理、测试 |
+| `app/` | C# WinForms 控制面板与事务式安装 / 卸载（校验、备份、回滚、旧版迁移）、安装器自测 |
+| `tools/` | `locate_offsets.py` 版本定位、`hooktest.cpp` SDK 挂钩测试、`make_sums.py` 校验清单 |
+| `verification/` | 各版本的构建与核验记录 |
+
+代码中的 `codex-` 前缀（日志标签、配置文件名 `codex-controls.ini`、`driver_pico.codex-base.dll`）是早期版本留下的命名。已安装的用户依赖这些名称升级，所以保留不改。
+
+运行日志位于 `C:\Program Files (x86)\Steam\logs\vrserver.txt`，搜索 `[codex-gestures]` 即可。看到 `IVRDriverInput_004 routed through gesture engine` 表示驱动已接管手部输入。
+
+## 许可
+
+本项目源码以 [MIT 许可](LICENSE) 发布。
+
+第三方组件：OpenVR 头文件，以及测试中使用的 SteamVR 参考手部骨骼数据（`hand/valve_left_reference.h`），版权归 Valve（OpenVR 为 BSD-3-Clause，见 `hand/OPENVR-LICENSE.txt`）；发布的二进制静态链接了 GCC / MinGW-w64 运行库（GCC Runtime Library Exception 等，见 `app/licenses/`）。本仓库不包含任何 PICO 原版文件，安装器只在用户本机修改并备份已安装的 PICO 组件。
+
+PICO 与 PICO 互联是其各自所有者的商标。
+
+---
+
+## English summary
+
+Community add-on for **PICO Connect** PC VR streaming (unofficial; not affiliated with PICO/ByteDance).
+- **Hand gestures:** left palm-up pinch-and-hold opens the SteamVR Dashboard; right pinch acts as the trigger, with click stabilisation; a right fist acts as grip.
+- **Blocks PICO's native emulation:** PICO's own emulated hand buttons are suppressed so they don't fire by accident.
+- **Ray fixes:** adjustable ray tilt, and a VRChat interaction fix.
+- **Smoothing and bitrate:** adaptive whole-hand smoothing, plus a custom target bitrate for desktop streaming.
+
+The installer verifies PICO's files by SHA-256 and backs them up before changing anything; uninstalling restores them. Currently supports PICO Connect 20.6.7. Build with `Build-All.ps1` (MinGW-w64 g++ plus the .NET Framework `csc.exe`). MIT licensed.

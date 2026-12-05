@@ -1,0 +1,3 @@
+LIBRARY ps_pico_connect_external_sdk
+EXPORTS
+    "?Create@PICOConnectExternalInterface@ps_pico_connect@@SA?AV?$shared_ptr@VPICOConnectExternalInterface@ps_pico_connect@@@std@@PEAVPICOConnectExternalCallback@2@@Z"=ProxyCreate

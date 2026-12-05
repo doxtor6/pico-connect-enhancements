@@ -1,0 +1,18 @@
+THIRD-PARTY NOTICES
+
+This community application includes independently built PICO enhancement modules.
+It does not distribute PICO's original driver or SDK binaries. Supported originals
+are read, checked and backed up locally on the recipient's computer.
+
+OpenVR driver interface declarations: Valve Corporation, BSD-style license below.
+Native modules were compiled with GCC 13.2 / MinGW-w64. GCC runtime libraries are
+covered by GPL version 3 with the GCC Runtime Library Exception 3.1.
+MinGW-w64 and winpthreads notices are included below.
+
+License source locations:
+https://github.com/ValveSoftware/openvr/blob/master/LICENSE
+https://github.com/gcc-mirror/gcc/blob/releases/gcc-13.2.0/COPYING3
+https://github.com/gcc-mirror/gcc/blob/releases/gcc-13.2.0/COPYING.RUNTIME
+https://github.com/mingw-w64/mingw-w64/blob/master/COPYING
+https://github.com/mingw-w64/mingw-w64/blob/master/mingw-w64-libraries/winpthreads/COPYING
+
