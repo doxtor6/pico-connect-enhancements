@@ -40,10 +40,15 @@
 
 ## 安装
 
+> **前提：先在 PICO 互联里打开手势追踪。** 本工具的手势、射线和防抖都基于 PICO 上报的裸手数据；手势追踪关闭时，SteamVR 里没有手部输入，增强功能不会有任何效果。
+
 1. 从 [Releases](../../releases) 下载 `PicoEnhancements.exe`。
 2. 完全退出 PICO 互联、SteamVR 和 VRChat。
 3. 运行 `PicoEnhancements.exe`，确认检测结果为“兼容”，点击 **安装 / 修复**（需要管理员权限；程序未签名，会提示未知发布者）。
 4. 重新启动 PICO 互联和 SteamVR。之后从桌面或开始菜单的“PICO 增强控制面板 / PICO 控制面板”快捷方式打开控制面板。
+5. 确认 PICO 互联中的手势追踪已开启，放下手柄、抬起双手，SteamVR 中应出现两只手。
+
+手势没反应时，先检查：PICO 互联的手势追踪是否开启、手是否在头显视野内、控制面板顶部的“增强总开关”是否打开、状态灯是否显示“驱动已连接”。
 
 卸载：控制面板 → 安装管理 → **卸载并恢复原版**，或在 Windows“应用”中卸载。
 
@@ -118,4 +123,4 @@ Community add-on for **PICO Connect** PC VR streaming (unofficial; not affiliate
 - **Ray fixes:** adjustable ray tilt, and a VRChat interaction fix.
 - **Smoothing and bitrate:** adaptive whole-hand smoothing, plus a custom target bitrate for desktop streaming.
 
-The installer verifies PICO's files by SHA-256 and backs them up before changing anything; uninstalling restores them. Currently supports PICO Connect 20.6.7. Build with `Build-All.ps1` (MinGW-w64 g++ plus the .NET Framework `csc.exe`). MIT licensed.
+**Turn on hand tracking in PICO Connect first:** all features use PICO's hand-tracking data. The installer verifies PICO's files by SHA-256 and backs them up before changing anything; uninstalling restores them. Currently supports PICO Connect 20.6.7. Build with `Build-All.ps1` (MinGW-w64 g++ plus the .NET Framework `csc.exe`). MIT licensed.
