@@ -1,6 +1,6 @@
 {
   "Date": "2026-12-05",
-  "Version": "1.5.0",
+  "Version": "1.5.1",
   "Features": [
     "Gestures and ray (incl. VRChat patch)",
     "Whole-hand smoothing",
@@ -51,7 +51,7 @@
   "LocalStaleRecordCheck": "This PC's 1.3.4 record (PICO updated to 20.6.7) reported Superseded=True, no quality leftovers",
   "SdkHookLoadTest": "PASS: proxy over real 20.6.7 SDK reported Hook=ready",
   "NotYetVerifiedLive": "Gesture engine inside SteamVR on 20.6.7 (look for \"IVRDriverInput_004 routed through gesture engine\" in vrserver.txt), headset streaming, VRChat interaction",
-  "Note": "Only bin/PicoEnhancements.exe rebuilt for 1.5.0; hand-module.dll is the 1.4.3 build, desktop-module.dll keeps the published 1.4.0 bytes.",
+  "Note": "Only bin/PicoEnhancements.exe rebuilt for 1.5.1; hand-module.dll is the 1.4.3 build, desktop-module.dll keeps the published 1.4.0 bytes.",
   "Changes141": [
     "Pinch click stabilization: press anchors to the pose at finger-closing onset (<=200 ms lookback), held through taps incl. release, 110 ms blend back, breakout at 7 deg / 3.5 cm; switch Controls/ClickStabilize (default on)",
     "Index pinch no longer refused/cancelled when the middle fingertip is nearly as close (press tolerance 0.05, cancel only if another finger is 0.08 closer)"
@@ -72,5 +72,9 @@
   "Changes150": [
     "Control panel redesign: sidebar navigation, grouped sections, wrapped descriptions, master switch in header, dependent rows disabled with their parent, status indicator, confirm before restoring defaults",
     "Open-source release (MIT); hand-module.dll and desktop-module.dll unchanged from 1.4.3 / 1.4.0"
+  ],
+  "Changes151": [
+    "Setup window replaced by a 4-step guide with live checks: PICO folder (version-mismatch explanation), running programs (live, optional force close), install (UAC explained, cancel/failure with retry), next steps (enable hand tracking, launch PICO Connect unelevated, open panel)",
+    "Package test renders and asserts the guide in fresh, busy, failed, finished and PICO-missing states"
   ]
 }

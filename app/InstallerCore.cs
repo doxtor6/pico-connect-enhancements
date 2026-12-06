@@ -55,7 +55,7 @@ static class AppPaths {
     }
 }
 static class Payload {
-    public const string AppVersion="1.5.0",PicoVersion="20.6.7";
+    public const string AppVersion="1.5.1",PicoVersion="20.6.7";
     // PICO Connect 20.6.7 (Streaming Service 2.5.6.7, build 104286354). Values from tools/locate_offsets.py.
     public const string OriginalDriverHash="f636d9e64468c96e7f9073a53f90a1c2efeddca20f598e193dca6a77a5eb7c85";
     public const string PatchedDriverHash="da67c898076c8db2a6e8b2593f90b3d59d89a47a8ca289f455bac6ee0b7fff4b";
@@ -120,9 +120,16 @@ static class Detection {
         string version=executable==null?Payload.PicoVersion+"（组件校验匹配）":FileVersionInfo.GetVersionInfo(executable).ProductVersion;
         return new Compatibility{Root=root,Version=version,OriginalDriver=rawDriver,OriginalSdk=rawSdk,Summary="兼容：手势驱动与桌面 SDK 均匹配已验证版本。"};
     }
+    // Programs that hold the files being replaced.
+    public static readonly string[] BusyNames={"vrserver","vrcompositor","VRChat","PICO Connect TMP","PICO Connect","PicoHandControl","PicoEnhancements"};
+    public static List<Process> BusyProcesses(){
+        var list=new List<Process>();int self=Process.GetCurrentProcess().Id;
+        foreach(string name in BusyNames)foreach(var p in Process.GetProcessesByName(name)){if(p.Id!=self)list.Add(p);else p.Dispose();}
+        return list;
+    }
     public static string Busy(){
         var names=new List<string>();
-        foreach(string name in new[]{"vrserver","vrcompositor","VRChat","PICO Connect TMP","PICO Connect","PicoHandControl","PicoEnhancements"})foreach(var p in Process.GetProcessesByName(name))using(p){if(p.Id!=Process.GetCurrentProcess().Id)names.Add(name);}
+        foreach(var p in BusyProcesses())using(p)names.Add(p.ProcessName);
         return String.Join("、",names.Distinct());
     }
 }
