@@ -54,6 +54,14 @@ static class PackageTests {
             string collisionRoot=Fixture(run,"collision fixture",original,sdk),collisionHome=Path.Combine(run,"collision app");Directory.CreateDirectory(collisionHome);
             string collisionExe=Path.Combine(collisionHome,"PicoEnhancements.exe");File.WriteAllText(collisionExe,"unrelated application");
             Reject(()=>new Installer(collisionHome,true).Install(collisionRoot,s=>{}),"unknown application collision rejected");
+            {
+                // Uninstalled from the downloaded copy: record gone, an older copy of this app left in the app folder.
+                string leftoverRoot=Fixture(run,"leftover fixture",original,sdk),leftoverHome=Path.Combine(run,"leftover app");Directory.CreateDirectory(leftoverHome);
+                string leftoverExe=Path.Combine(leftoverHome,"PicoEnhancements.exe");File.Copy(previousApp??Assembly.GetExecutingAssembly().Location,leftoverExe);
+                var messages=new List<string>();var leftover=new Installer(leftoverHome,true);leftover.Install(leftoverRoot,messages.Add);
+                Check(messages.Any(m=>m.Contains("旧版程序"))&&File.ReadAllText(leftoverExe)=="test-application"&&Payload.FileHash(AppPaths.Within(leftoverRoot,AppPaths.RelativeFiles[0]))==Payload.HandHash,"leftover copy of this app (no record) is replaced on install");
+                leftover.Uninstall(s=>{});
+            }
             Check(File.ReadAllText(collisionExe)=="unrelated application"&&Payload.FileHash(AppPaths.Within(collisionRoot,AppPaths.RelativeFiles[0]))==Payload.OriginalDriverHash&&!File.Exists(AppPaths.Within(collisionRoot,AppPaths.RelativeFiles[1])),"collision rejection leaves application and PICO untouched");
             string badRoot=Fixture(run,"unknown version",original,sdk);byte[] bad=(byte[])original.Clone();bad[100]^=1;File.WriteAllBytes(AppPaths.Within(badRoot,AppPaths.RelativeFiles[0]),bad);
             Reject(()=>new Installer(Path.Combine(run,"bad app"),true).Install(badRoot,s=>{}),"unknown version rejected before writes");Check(Payload.FileHash(AppPaths.Within(badRoot,AppPaths.RelativeFiles[0]))==Payload.Hash(bad),"unknown version untouched");

@@ -345,7 +345,11 @@ static class Program {
     public static void LaunchInstalled(string args){Process.Start(new ProcessStartInfo(AppPaths.Exe,args+" --wait-parent "+Process.GetCurrentProcess().Id){UseShellExecute=true});}
     public static void ScheduleCleanup(){
         string own=Assembly.GetExecutingAssembly().Location;
-        if(!String.Equals(AppPaths.Canonical(own),AppPaths.Canonical(AppPaths.Exe),StringComparison.OrdinalIgnoreCase))return;
+        if(!String.Equals(AppPaths.Canonical(own),AppPaths.Canonical(AppPaths.Exe),StringComparison.OrdinalIgnoreCase)){
+            // Uninstalled from another copy (e.g. the downloaded exe): the installed one is not running, remove it now.
+            try{RemoveInstalledFiles(AppPaths.IsOurApp);}catch(Exception ex){Log(ex);}
+            return;
+        }
         string helper=Path.Combine(Path.GetTempPath(),"PicoEnhancements-cleanup-"+Guid.NewGuid().ToString("N")+".exe");File.Copy(own,helper);
         Process.Start(new ProcessStartInfo(helper,"--cleanup "+Process.GetCurrentProcess().Id+" "+Payload.FileHash(own)){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden});
     }
@@ -355,12 +359,17 @@ static class Program {
         int pid;if(!Int32.TryParse(args[1],out pid))return 2;
         try{using(var p=Process.GetProcessById(pid))if(!p.WaitForExit(30000))return 3;}catch(ArgumentException){}
         if(File.Exists(AppPaths.State))return 4;
+        RemoveInstalledFiles(exe=>Payload.FileHash(exe)==args[2]);
+        MoveFileEx(Assembly.GetExecutingAssembly().Location,null,4);return 0;
+    }
+    // After uninstall (no install record): remove the app copy and the verified original backups.
+    static void RemoveInstalledFiles(Func<string,bool> isOurExe){
+        if(File.Exists(AppPaths.State))return;
         AppPaths.RejectLinks(AppPaths.Home);
-        if(File.Exists(AppPaths.Exe)&&Payload.FileHash(AppPaths.Exe)==args[2])File.Delete(AppPaths.Exe);
+        if(File.Exists(AppPaths.Exe)&&isOurExe(AppPaths.Exe))File.Delete(AppPaths.Exe);
         foreach(var item in new[]{new[]{"backups/driver.original",Payload.OriginalDriverHash},new[]{"backups/sdk.original",Payload.OriginalSdkHash}}){string file=AppPaths.Within(AppPaths.Home,item[0]);if(File.Exists(file)&&Payload.FileHash(file)==item[1])File.Delete(file);}
         string backup=AppPaths.Within(AppPaths.Home,"backups");if(Directory.Exists(backup)&&!Directory.EnumerateFileSystemEntries(backup).Any())Directory.Delete(backup);
         if(Directory.Exists(AppPaths.Home)&&!Directory.EnumerateFileSystemEntries(AppPaths.Home).Any())Directory.Delete(AppPaths.Home);
-        MoveFileEx(Assembly.GetExecutingAssembly().Location,null,4);return 0;
     }
     [STAThread]static int Main(string[] args){
         try{

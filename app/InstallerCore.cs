@@ -33,6 +33,8 @@ sealed class Compatibility {
 }
 static class AppPaths {
     public const string Name="PICO 手势与串流增强";
+    // Every published version carries AssemblyProduct "PICO Enhancements".
+    public static bool IsOurApp(string file){try{return FileVersionInfo.GetVersionInfo(file).ProductName=="PICO Enhancements";}catch{return false;}}
     public static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PICO Enhancements");
     public static readonly string Exe=Path.Combine(Home,"PicoEnhancements.exe");
     public static readonly string State=Path.Combine(Home,"installation.json");
@@ -218,7 +220,11 @@ sealed class Installer {
         }
         byte[] self=Testing?Encoding.UTF8.GetBytes("test-application"):File.ReadAllBytes(Assembly.GetExecutingAssembly().Location);
         string appFile=AppPaths.Within(Home,"PicoEnhancements.exe");
-        if(previous==null&&File.Exists(appFile)&&Payload.FileHash(appFile)!=Payload.Hash(self))throw new IOException("应用目录中已有未登记的程序，已停止安装。请先检查 PICO Enhancements 目录。");
+        if(previous==null&&File.Exists(appFile)&&Payload.FileHash(appFile)!=Payload.Hash(self)){
+            // A copy of this app whose record is gone (e.g. uninstalled from the downloaded exe) is replaced; anything else is left alone.
+            if(!AppPaths.IsOurApp(appFile))throw new IOException("应用目录中已有未登记的程序，已停止安装。请先检查 PICO Enhancements 目录。");
+            progress("发现上次卸载后留下的旧版程序，将一并替换。");
+        }
         bool fresh=previous==null||superseded;
         var state=fresh?new InstallState{PicoRoot=compatible.Root}:previous;state.InstalledUtc=DateTime.UtcNow.ToString("o");state.Version=Payload.AppVersion;
         byte[][] contents={Payload.Hand,Payload.PatchDriver(compatible.OriginalDriver),Payload.Desktop,compatible.OriginalSdk};
