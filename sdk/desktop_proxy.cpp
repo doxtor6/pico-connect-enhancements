@@ -4,6 +4,7 @@
 #include <bcrypt.h>
 #include <shlobj.h>
 #include <cstring>
+#include <cstdint>
 #include <sstream>
 #include <mutex>
 #include <atomic>
@@ -23,6 +24,7 @@ static std::mutex statusMutex;
 static std::atomic<const char*> hookState{"loading"};
 static bool verifiedOriginal=false;
 static const char* CreateExport="?Create@PICOConnectExternalInterface@ps_pico_connect@@SA?AV?$shared_ptr@VPICOConnectExternalInterface@ps_pico_connect@@@std@@PEAVPICOConnectExternalCallback@2@@Z";
+// The verified build (20.6.7). Other builds are hooked when their layout checks pass; see isSendJsonEventTable.
 static const char* ExpectedHash="3b3f0192dfed6cf7b9a585fb093e1dad399dbe732c74f684f1013fd550a7cb60";
 
 static std::string readFile(const std::wstring& path,size_t max=65536){
@@ -53,7 +55,7 @@ static void writeStatus(const desktop::Settings* cfg=nullptr,const desktop::Rewr
     try{
         std::lock_guard<std::mutex> lock(statusMutex);
         if(statusPath.empty())return;
-        std::ostringstream out;out<<"[Desktop]\r\nVersion=3\r\nMaxTargetKbps=300000\r\nProcessId="<<GetCurrentProcessId()<<"\r\nHook="<<hookState.load()<<"\r\n";
+        std::ostringstream out;out<<"[Desktop]\r\nVersion=3\r\nMaxTargetKbps=300000\r\nProcessId="<<GetCurrentProcessId()<<"\r\nHook="<<hookState.load()<<"\r\nVerifiedBuild="<<verifiedOriginal<<"\r\n";
         if(cfg&&result){
             out<<"LastStart="<<now()<<"\r\nEnabled="<<cfg->enabled<<"\r\nTargetKbps="<<cfg->kbps
                <<"\r\nReason="<<result->reason<<"\r\nChanged="<<result->changed<<"\r\nDisplayCount="<<result->displays<<"\r\nSdkCode="<<sdkCode<<"\r\nOriginalKbps=";
@@ -105,16 +107,59 @@ static void* sendHook(void* self,void* result,const char* type,size_t typeLen,co
     if(desktopEvent){int code=0;if(result)std::memcpy(&code,result,sizeof(code));writeStatus(&cfg,&rewrite,code,schema);}
     return ret;
 }
+// True when [address, address+size) lies inside the loaded original SDK image and is committed.
+static bool inImage(const void* address,size_t size) noexcept {
+    auto base=reinterpret_cast<const unsigned char*>(baseModule);auto p=static_cast<const unsigned char*>(address);
+    auto dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    auto nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(base+dos->e_lfanew);
+    const size_t imageSize=nt->OptionalHeader.SizeOfImage;
+    if(p<base||size>imageSize||static_cast<size_t>(p-base)>imageSize-size)return false;
+    for(const unsigned char* at=p;at<p+size;){
+        MEMORY_BASIC_INFORMATION info{};
+        if(!VirtualQuery(at,&info,sizeof(info))||info.State!=MEM_COMMIT||(info.Protect&(PAGE_NOACCESS|PAGE_GUARD)))return false;
+        at=static_cast<const unsigned char*>(info.BaseAddress)+info.RegionSize;
+    }
+    return true;
+}
+// Incremental-link thunks are a single `jmp rel32`.
+static const unsigned char* followThunk(const unsigned char* code) noexcept {
+    if(!inImage(code,5)||code[0]!=0xE9)return code;
+    std::int32_t offset=0;std::memcpy(&offset,code+1,sizeof(offset));return code+5+offset;
+}
+// The hook target is found by what it is, not by a per-version address:
+// the object's vtable must belong to the original SDK and carry the RTTI name of
+// PICOConnectExternal, and slot 2 must be SendJsonEvent, recognised by the
+// function-name string its logging references. tools/locate_offsets.py prints the
+// same facts for a given build (20.6.7: vtable 0x325150, slot 2 thunk 0x2E41 -> 0x34540).
+static bool isSendJsonEventTable(void** table) noexcept {
+    if(!inImage(table-1,4*sizeof(void*)))return false;
+    auto base=reinterpret_cast<const unsigned char*>(baseModule);
+    // MSVC x64 RTTI: vtable[-1] -> complete object locator; +12 is the type descriptor RVA; its name starts at +16.
+    auto locator=static_cast<const unsigned char*>(table[-1]);
+    if(!inImage(locator,24))return false;
+    std::uint32_t descriptor=0;std::memcpy(&descriptor,locator+12,sizeof(descriptor));
+    const unsigned char* name=base+descriptor+16;const char expectedName[]="PICOConnectExternal";
+    bool named=false;
+    for(size_t i=0;i<96&&!named&&inImage(name+i,sizeof(expectedName)-1);++i){if(!name[i])break;named=std::memcmp(name+i,expectedName,sizeof(expectedName)-1)==0;}
+    if(!named)return false;
+    auto method=static_cast<const unsigned char*>(table[2]);
+    if(!inImage(method,16))return false;
+    const unsigned char* body=followThunk(method);const char text[]="SendJsonEvent";
+    for(size_t i=0;i+4<=0x200;++i){
+        if(!inImage(body+i,4))return false;
+        // An operand ending at i+4 addresses [rip+disp32] relative to the next instruction.
+        std::int32_t displacement=0;std::memcpy(&displacement,body+i,sizeof(displacement));
+        const unsigned char* target=body+i+4+displacement;
+        if(!inImage(target,48))continue;
+        for(size_t k=0;k+sizeof(text)-1<=48;++k)if(std::memcmp(target+k,text,sizeof(text)-1)==0)return true;
+    }
+    return false;
+}
 static BOOL CALLBACK attachHook(PINIT_ONCE,void* object,void**){
     try{
         auto table=*reinterpret_cast<void***>(object);
-        // PICO Connect 20.6.7 (build 104286354): constructor at 0x2DF90 installs
-        // this PICOConnectExternal vtable; slot 2 (thunk to 0x34540) is
-        // SendJsonEvent with the same six-argument Windows x64 ABI.
-        // Values from tools/locate_offsets.py.
-        auto expected=reinterpret_cast<void**>(reinterpret_cast<unsigned char*>(baseModule)+0x325150);
-        void* method=reinterpret_cast<unsigned char*>(baseModule)+0x2E41;
-        if(table!=expected||table[2]!=method){hookState="layout-mismatch";writeStatus();return TRUE;}
+        if(!isSendJsonEventTable(table)){hookState="layout-mismatch";writeStatus();return TRUE;}
+        void* method=table[2];
         DWORD old=0;if(!VirtualProtect(table+2,sizeof(void*),PAGE_READWRITE,&old)){hookState="protect-failed";writeStatus();return TRUE;}
         sendOriginal=reinterpret_cast<SendFn>(method);
         InterlockedExchangePointer(reinterpret_cast<PVOID volatile*>(table+2),reinterpret_cast<void*>(&sendHook));
@@ -139,7 +184,7 @@ static BOOL CALLBACK loadOriginal(PINIT_ONCE,void*,void**){
         verifiedOriginal=matchesHash(base);
         baseModule=LoadLibraryExW(base.c_str(),nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);
         if(baseModule){FARPROC address=GetProcAddress(baseModule,CreateExport);static_assert(sizeof(address)==sizeof(createOriginal));std::memcpy(&createOriginal,&address,sizeof(address));}
-        hookState=!createOriginal?"load-failed":verifiedOriginal?"verified":"unsupported-version";writeStatus();
+        hookState=!createOriginal?"load-failed":verifiedOriginal?"verified":"unverified-version";writeStatus();
     }catch(...){hookState="load-error";writeStatus();}
     return TRUE;
 }
@@ -148,7 +193,7 @@ extern "C" void* ProxyCreate(void* storage,void* callback){
     if(!createOriginal){if(storage)std::memset(storage,0,2*sizeof(void*));return storage;}
     void* result=createOriginal(storage,callback);
     void* object=storage?*reinterpret_cast<void**>(storage):nullptr;
-    if(object&&verifiedOriginal)InitOnceExecuteOnce(&hookOnce,attachHook,object,nullptr);
+    if(object)InitOnceExecuteOnce(&hookOnce,attachHook,object,nullptr);
     return result;
 }
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID){

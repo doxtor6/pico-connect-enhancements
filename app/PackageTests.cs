@@ -63,8 +63,56 @@ static class PackageTests {
                 leftover.Uninstall(s=>{});
             }
             Check(File.ReadAllText(collisionExe)=="unrelated application"&&Payload.FileHash(AppPaths.Within(collisionRoot,AppPaths.RelativeFiles[0]))==Payload.OriginalDriverHash&&!File.Exists(AppPaths.Within(collisionRoot,AppPaths.RelativeFiles[1])),"collision rejection leaves application and PICO untouched");
-            string badRoot=Fixture(run,"unknown version",original,sdk);byte[] bad=(byte[])original.Clone();bad[100]^=1;File.WriteAllBytes(AppPaths.Within(badRoot,AppPaths.RelativeFiles[0]),bad);
-            Reject(()=>new Installer(Path.Combine(run,"bad app"),true).Install(badRoot,s=>{}),"unknown version rejected before writes");Check(Payload.FileHash(AppPaths.Within(badRoot,AppPaths.RelativeFiles[0]))==Payload.Hash(bad),"unknown version untouched");
+            // Files that are not PICO components are refused before any write.
+            byte[] bad=Encoding.UTF8.GetBytes("not a PICO driver");string badRoot=Fixture(run,"unrecognised files",bad,sdk);
+            Reject(()=>new Installer(Path.Combine(run,"bad app"),true).Install(badRoot,s=>{}),"unrecognised driver rejected before writes");Check(Payload.FileHash(AppPaths.Within(badRoot,AppPaths.RelativeFiles[0]))==Payload.Hash(bad),"unrecognised driver untouched");
+            string badSdkRoot=Fixture(run,"unrecognised sdk",original,Payload.Hand);
+            Reject(()=>new Installer(Path.Combine(run,"bad sdk app"),true).Install(badSdkRoot,s=>{}),"unrecognised SDK rejected before writes");Check(Payload.FileHash(AppPaths.Within(badSdkRoot,AppPaths.RelativeFiles[0]))==Payload.OriginalDriverHash,"unrecognised SDK: driver untouched");
+            {
+                // A PICO build without recorded hashes: same structure, different bytes.
+                byte[] patchedKnown=Payload.PatchDriver(original);int knownSite=Enumerable.Range(0,original.Length).First(i=>original[i]!=patchedKnown[i]);
+                Check(PeImage.VrchatSites(original,PeImage.SetneBl).SequenceEqual(new[]{knownSite})&&PeImage.VrchatSites(original,PeImage.MovBl0Nop).Count==0,"structural search finds exactly the verified VRChat patch site");
+                Check(PeImage.VrchatSites(patchedKnown,PeImage.MovBl0Nop).SequenceEqual(new[]{knownSite})&&PeImage.VrchatSites(patchedKnown,PeImage.SetneBl).Count==0,"patched site recognised on the patched driver");
+                Check(PeImage.IsPicoDriver(original)&&PeImage.IsPicoDriver(patchedKnown)&&PeImage.IsPicoSdk(sdk)&&PeImage.SdkProxyable(sdk),"PICO components recognised structurally");
+                Check(!PeImage.IsPicoDriver(Payload.Hand)&&!PeImage.IsPicoSdk(Payload.Desktop)&&!PeImage.IsPicoDriver(sdk)&&!PeImage.IsPicoSdk(original)&&Payload.IsHand(Payload.Hand)&&Payload.IsDesktop(Payload.Desktop)&&!Payload.IsHand(original)&&!Payload.IsDesktop(sdk),"this app's modules are never mistaken for PICO components");
+                byte[] newDriver=(byte[])original.Clone(),newSdk=(byte[])sdk.Clone();newDriver[100]^=1;newSdk[100]^=1;
+                byte[] newPatched=(byte[])newDriver.Clone();Buffer.BlockCopy(PeImage.MovBl0Nop,0,newPatched,knownSite,3);
+                bool didPatch;Check(Payload.Hash(Payload.PatchDriver(newDriver,out didPatch))==Payload.Hash(newPatched)&&didPatch&&Payload.Hash(Payload.RecoverDriver(newPatched))==Payload.Hash(newDriver),"unverified driver patched and recovered at the located site");
+                string newRoot=Fixture(run,"unverified PICO build",newDriver,newSdk),newHome=Path.Combine(run,"unverified app");var compat=new Installer(newHome,true);
+                var seen=Detection.Inspect(newRoot);Check(!seen.Verified&&seen.VrchatFix&&seen.DesktopModule&&seen.Summary.Contains("兼容模式"),"unverified build accepted in compatibility mode");
+                var notes=new List<string>();compat.Install(newRoot,notes.Add);
+                Check(notes.Any(n=>n.Contains("兼容模式"))&&Payload.FileHash(AppPaths.Within(newRoot,AppPaths.RelativeFiles[0]))==Payload.HandHash&&Payload.FileHash(AppPaths.Within(newRoot,AppPaths.RelativeFiles[1]))==Payload.Hash(newPatched)&&Payload.FileHash(AppPaths.Within(newRoot,AppPaths.RelativeFiles[2]))==Payload.DesktopHash&&Payload.FileHash(AppPaths.Within(newRoot,AppPaths.RelativeFiles[3]))==Payload.Hash(newSdk),"unverified build: both modules installed over its own originals");
+                Check(Payload.FileHash(Path.Combine(newHome,"backups","driver.original"))==Payload.Hash(newDriver)&&Payload.FileHash(Path.Combine(newHome,"backups","sdk.original"))==Payload.Hash(newSdk),"unverified build: exact originals backed up");
+                compat.Install(newRoot,s=>{});Check(Detection.Inspect(newRoot).OriginalDriver.SequenceEqual(newDriver),"repair on an unverified build sees through this app's modules");
+                compat.Uninstall(s=>{});
+                Check(Payload.FileHash(AppPaths.Within(newRoot,AppPaths.RelativeFiles[0]))==Payload.Hash(newDriver)&&Payload.FileHash(AppPaths.Within(newRoot,AppPaths.RelativeFiles[2]))==Payload.Hash(newSdk)&&!File.Exists(AppPaths.Within(newRoot,AppPaths.RelativeFiles[1]))&&!File.Exists(AppPaths.Within(newRoot,AppPaths.RelativeFiles[3]))&&!File.Exists(compat.StatePath),"unverified build: uninstall restores its originals byte for byte");
+                // PICO updates over an installed copy: both components become newer originals, backing files stay behind.
+                string updRoot=Fixture(run,"PICO updated in place",original,sdk),updHome=Path.Combine(run,"updated app");var upd=new Installer(updHome,true);upd.Install(updRoot,s=>{});
+                File.WriteAllBytes(AppPaths.Within(updRoot,AppPaths.RelativeFiles[0]),newDriver);File.WriteAllBytes(AppPaths.Within(updRoot,AppPaths.RelativeFiles[2]),newSdk);
+                Check(upd.Superseded(Installer.ReadState(upd.StatePath)),"record superseded by an update to an unverified build");
+                var after=upd.Install(updRoot,s=>{});
+                Check(after.Files.Single(f=>f.RelativePath==AppPaths.RelativeFiles[0]).OriginalHash==Payload.Hash(newDriver)&&Payload.FileHash(AppPaths.Within(updRoot,AppPaths.RelativeFiles[1]))==Payload.Hash(newPatched)&&Payload.FileHash(AppPaths.Within(updRoot,AppPaths.RelativeFiles[3]))==Payload.Hash(newSdk)&&Payload.FileHash(AppPaths.Within(updRoot,AppPaths.RelativeFiles[0]))==Payload.HandHash,"reinstall after a PICO update adopts the new originals");
+                // PICO then replaces only the driver: uninstall keeps PICO's newer driver and restores the SDK.
+                byte[] newerDriver=(byte[])newDriver.Clone();newerDriver[101]^=1;File.WriteAllBytes(AppPaths.Within(updRoot,AppPaths.RelativeFiles[0]),newerDriver);
+                Check(!upd.Superseded(Installer.ReadState(upd.StatePath)),"record not superseded while the SDK is still this app's module");
+                upd.Install(updRoot,s=>{});
+                Check(Payload.FileHash(Path.Combine(updHome,"backups","driver.original"))==Payload.Hash(newerDriver)&&Installer.ReadState(upd.StatePath).Files.Single(f=>f.RelativePath==AppPaths.RelativeFiles[0]).OriginalHash==Payload.Hash(newerDriver),"repair after a driver-only update records the newer driver");
+                File.WriteAllBytes(AppPaths.Within(updRoot,AppPaths.RelativeFiles[0]),newDriver);upd.Uninstall(s=>{});
+                Check(Payload.FileHash(AppPaths.Within(updRoot,AppPaths.RelativeFiles[0]))==Payload.Hash(newDriver)&&Payload.FileHash(AppPaths.Within(updRoot,AppPaths.RelativeFiles[2]))==Payload.Hash(newSdk)&&!File.Exists(AppPaths.Within(updRoot,AppPaths.RelativeFiles[1]))&&!File.Exists(AppPaths.Within(updRoot,AppPaths.RelativeFiles[3]))&&!File.Exists(upd.StatePath),"uninstall keeps a driver PICO replaced and restores the SDK");
+                // The SDK's Create signature changed: the proxy could not be loaded, so the SDK is left alone.
+                byte[] oddSdk=(byte[])sdk.Clone();int nameAt=Enumerable.Range(0,oddSdk.Length-PeImage.SdkExport.Length).First(i=>Encoding.ASCII.GetString(oddSdk,i,PeImage.SdkExport.Length)==PeImage.SdkExport);oddSdk[nameAt+PeImage.SdkExport.Length-1]=(byte)'X';
+                Check(PeImage.IsPicoSdk(oddSdk)&&!PeImage.SdkProxyable(oddSdk),"changed SDK export recognised as PICO's but not proxyable");
+                string oddRoot=Fixture(run,"changed SDK interface",newDriver,oddSdk);var odd=new Installer(Path.Combine(run,"changed sdk app"),true);
+                var oddSeen=Detection.Inspect(oddRoot);Check(!oddSeen.DesktopModule&&oddSeen.Summary.Contains("桌面码率"),"changed SDK interface reported");
+                odd.Install(oddRoot,s=>{});
+                Check(Payload.FileHash(AppPaths.Within(oddRoot,AppPaths.RelativeFiles[0]))==Payload.HandHash&&Payload.FileHash(AppPaths.Within(oddRoot,AppPaths.RelativeFiles[2]))==Payload.Hash(oddSdk)&&!File.Exists(AppPaths.Within(oddRoot,AppPaths.RelativeFiles[3])),"changed SDK interface: gestures installed, SDK untouched");
+                odd.Install(oddRoot,s=>{});odd.Uninstall(s=>{});
+                Check(Payload.FileHash(AppPaths.Within(oddRoot,AppPaths.RelativeFiles[0]))==Payload.Hash(newDriver)&&Payload.FileHash(AppPaths.Within(oddRoot,AppPaths.RelativeFiles[2]))==Payload.Hash(oddSdk)&&!File.Exists(odd.StatePath),"changed SDK interface: uninstall restores the driver");
+                // A driver where the patch site cannot be found is installed without the VRChat fix.
+                byte[] noSite=(byte[])newDriver.Clone();noSite[knownSite+2]=0xc1;
+                var plain=Detection.Inspect(Fixture(run,"no patch site",noSite,newSdk));
+                Check(!plain.VrchatFix&&plain.PatchedDriver.SequenceEqual(noSite)&&plain.Summary.Contains("VRChat"),"missing patch site: driver kept unpatched and reported");
+            }
             string migrated=Fixture(run,"existing enhancements",Payload.Hand,Payload.Desktop);File.WriteAllBytes(AppPaths.Within(migrated,AppPaths.RelativeFiles[1]),Payload.PatchDriver(original));File.WriteAllBytes(AppPaths.Within(migrated,AppPaths.RelativeFiles[3]),sdk);
             var migration=new Installer(Path.Combine(run,"migration app"),true);migration.Install(migrated,s=>{});migration.Uninstall(s=>{});
             Check(Payload.FileHash(AppPaths.Within(migrated,AppPaths.RelativeFiles[0]))==Payload.OriginalDriverHash&&Payload.FileHash(AppPaths.Within(migrated,AppPaths.RelativeFiles[2]))==Payload.OriginalSdkHash,"legacy deployment migrates and restores pristine originals");
@@ -149,7 +197,7 @@ static class PackageTests {
             Check(File.Exists(lnk)&&new FileInfo(lnk).Length>0,"Unicode shortcut created regardless of system code page");
             string panel=Path.Combine(run,"panel");Directory.CreateDirectory(panel);using(var form=new ControlPanel(panel,true))form.SelfTest(panel);
             using(var form=new SetupWindow(root,true))form.Render(Path.Combine(run,"setup.png"));
-            File.WriteAllText(Path.Combine(run,"result.txt"),"PASS: "+checks+" installer checks; real original component fixtures; fresh install; legacy migration; 1.3.4 upgrade; legacy quality cleanup; stale-record migration; config preservation; unknown version rejection; install/uninstall rollback; pristine restoration; panel self-test and setup render.");
+            File.WriteAllText(Path.Combine(run,"result.txt"),"PASS: "+checks+" installer checks; real original component fixtures; fresh install; legacy migration; 1.3.4 upgrade; legacy quality cleanup; stale-record migration; config preservation; unrecognised file rejection; unverified-build compatibility mode; install/uninstall rollback; pristine restoration; panel self-test and setup render.");
             File.WriteAllText(Path.Combine(output,"last-package-test.txt"),run);return 0;
         }catch(Exception ex){File.WriteAllText(Path.Combine(run,"error.txt"),ex.ToString());File.WriteAllText(Path.Combine(output,"last-package-test.txt"),run);return 1;}
     }

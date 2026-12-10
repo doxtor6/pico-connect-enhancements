@@ -30,11 +30,18 @@
 
 | 本工具 | PICO 互联 |
 |---|---|
+| 1.6.x | 已验证 20.6.7（串流服务 2.5.6.7）；其他版本以兼容模式安装 |
 | 1.4.x – 1.5.x | 20.6.7（串流服务 2.5.6.7） |
 | 1.3.4 | 20.6.5 |
 | 1.3.3 | 20.6.2 |
 
-安装器按 SHA-256 精确校验 PICO 组件。版本不匹配时会拒绝安装，不做任何修改。PICO 互联更新后需要等待本工具适配新版本。
+1.6.0 起，PICO 互联更新后不必等待适配：遇到没有验证过的版本，安装器按文件结构识别 PICO 组件并以**兼容模式**安装。
+
+- **手势驱动**：确认是 PICO 的 SteamVR 驱动后安装。VRChat 交互修复的补丁位置按特征定位；找不到唯一位置时只跳过这一项。
+- **桌面码率**：模块在运行时按特征确认挂钩位置，确认不了就保持 PICO 默认流程。SDK 导出接口有变化时不改动 SDK。
+- **备份与卸载**：安装前备份当前版本的原始文件，卸载时原样恢复。不是 PICO 组件的文件仍会拒绝安装，不做任何修改。
+
+兼容模式没有在对应版本上实测过。安装后如果手势或串流异常，卸载即可恢复原版，并欢迎提 issue 说明版本号。1.5.x 及更早版本按 SHA-256 精确校验，只能安装在表中对应的版本上。
 
 需要 Windows 10 / 11 64 位、SteamVR，以及 .NET Framework 4.x（Windows 自带）。
 
@@ -45,7 +52,7 @@
 1. 从 [Releases](../../releases/latest) 下载 `PicoEnhancements.exe`。
 2. 双击运行。程序没有数字签名，Windows 可能弹出“Windows 已保护你的电脑”：点 **更多信息 → 仍要运行**。
 3. 按安装向导的 4 步操作，每一步都会自动检查：
-   1. **找到 PICO 互联**：自动寻找兼容的安装目录。找不到或版本不匹配时，向导会说明原因和处理方法。
+   1. **找到 PICO 互联**：自动寻找安装目录。未验证的版本会提示以兼容模式安装；找不到或无法识别时，向导会说明原因和处理方法。
    2. **退出相关程序**：PICO 互联、SteamVR、VRChat 都要完全退出。PICO 互联要在屏幕右下角托盘图标上右键 → 退出，只关窗口不够。也可以点向导里的“帮我关闭”。
    3. **安装**：Windows 会询问是否允许更改，选择“是”。安装前会自动备份 PICO 原始文件。
    4. **开始使用**：启动 PICO 互联，打开**手势追踪**，再启动 SteamVR，放下手柄、抬起双手。
@@ -55,7 +62,7 @@
 
 卸载：控制面板 → 安装管理… → **卸载并恢复原版**，或在 Windows“应用”中卸载。
 
-PICO 互联更新会覆盖驱动文件。更新后如果手势失效，再运行一次安装 / 修复即可（前提是本工具已支持该版本）。
+PICO 互联更新会覆盖驱动文件。更新后如果手势失效，再运行一次安装 / 修复即可。
 
 ## 从源码构建
 
@@ -75,9 +82,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-All.ps1 -Compiler "C
 app\build\PicoEnhancements.exe --self-test "<原始 driver_pico.dll>" "<原始 ps_pico_connect_external_sdk.dll>" "<短路径输出目录>" ["<旧版 PicoEnhancements.exe，测试升级>"]
 ```
 
-### 适配新的 PICO 互联版本
+### 验证新的 PICO 互联版本
 
-版本相关常量集中在 `app/InstallerCore.cs`（`Payload`）和 `sdk/desktop_proxy.cpp`。PICO 更新后运行下面的脚本重新定位这些值，填回上述文件，然后重新构建并跑完全部测试：
+新版本默认以兼容模式工作，结构识别的代码在 `app/PeImage.cs`（安装器）和 `sdk/desktop_proxy.cpp` 的 `isSendJsonEventTable`（运行时挂钩）。要把某个版本登记为“已验证”，运行下面的脚本核对它的各项位置，把校验值填回 `app/InstallerCore.cs`（`Payload`）和 `sdk/desktop_proxy.cpp`（`ExpectedHash`），然后重新构建并跑完全部测试：
 
 ```powershell
 pip install capstone pefile
@@ -100,7 +107,7 @@ PICO 互联 ──► ps_pico_connect_external_sdk.dll（本工具 sdk/，代理
 |---|---|
 | `hand/` | SteamVR 驱动代理：手势识别（`gesture_math.h`、`palm_gesture.h`）、点击防偏移（`click_stabilizer.h`）、姿态滤波（`hand_pose_filter.h`）、射线（`hand_ray_*.h`），以及全部回归测试 |
 | `sdk/` | 桌面串流 SDK 代理与码率参数处理、测试 |
-| `app/` | C# WinForms 控制面板与事务式安装 / 卸载（校验、备份、回滚、旧版迁移）、安装器自测 |
+| `app/` | C# WinForms 控制面板与事务式安装 / 卸载（校验、备份、回滚、旧版迁移）、PICO 组件结构识别（`PeImage.cs`）、安装器自测 |
 | `tools/` | `locate_offsets.py` 版本定位、`hooktest.cpp` SDK 挂钩测试、`make_sums.py` 校验清单 |
 | `verification/` | 各版本的构建与核验记录 |
 
@@ -126,4 +133,4 @@ Community add-on for **PICO Connect** PC VR streaming (unofficial; not affiliate
 - **Ray fixes:** adjustable ray tilt, and a VRChat interaction fix.
 - **Smoothing and bitrate:** adaptive whole-hand smoothing, plus a custom target bitrate for desktop streaming.
 
-**Turn on hand tracking in PICO Connect first:** all features use PICO's hand-tracking data. The installer verifies PICO's files by SHA-256 and backs them up before changing anything; uninstalling restores them. Currently supports PICO Connect 20.6.7. Build with `Build-All.ps1` (MinGW-w64 g++ plus the .NET Framework `csc.exe`). MIT licensed.
+**Turn on hand tracking in PICO Connect first:** all features use PICO's hand-tracking data. The installer backs up PICO's files before changing anything; uninstalling restores them. Verified on PICO Connect 20.6.7; from 1.6.0 other builds install in a compatibility mode that recognises PICO's components by structure instead of a fixed SHA-256. Build with `Build-All.ps1` (MinGW-w64 g++ plus the .NET Framework `csc.exe`). MIT licensed.

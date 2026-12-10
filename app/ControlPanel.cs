@@ -158,7 +158,7 @@ sealed class ControlPanel : Form {
         var manage=SideButton("安装管理…");
         manage.Dock=DockStyle.Bottom; manage.ForeColor=Muted;
         manage.Click+=(s,e)=>{if(dirty&&!SaveNow())return;using(var setup=new SetupWindow(Path.GetFullPath(Path.Combine(directory,@"..\..\.."))))setup.ShowDialog(this);};
-        var version=new Label {Text="v"+Payload.AppVersion+" · PICO 互联 "+Payload.PicoVersion,Dock=DockStyle.Bottom,Height=S(26),ForeColor=Muted,Font=new Font(Font.FontFamily,8),TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(S(20),0,0,0)};
+        var version=new Label {Text="v"+Payload.AppVersion,Dock=DockStyle.Bottom,Height=S(26),ForeColor=Muted,Font=new Font(Font.FontFamily,8),TextAlign=ContentAlignment.MiddleLeft,Padding=new Padding(S(20),0,0,0)};
         sidebar.Controls.Add(manage); sidebar.Controls.Add(version);
 
         // Footer: save state and actions.

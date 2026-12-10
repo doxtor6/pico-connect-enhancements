@@ -1,6 +1,9 @@
-"""Locate every PICO-version-specific value this package needs.
+"""Locate every PICO-version-specific value this package uses.
 
-Run after each PICO Connect update, then copy the printed values into:
+Since 1.6.0 the installer and the SDK proxy find these places themselves on builds
+they have no recorded values for (app/PeImage.cs, isSendJsonEventTable in
+sdk/desktop_proxy.cpp). Use this script to check a new build by hand and to
+register it as verified by copying the printed values into:
   app/InstallerCore.cs  Payload.OriginalDriverHash / PatchedDriverHash / OriginalSdkHash / VrchatPatchOffset
   sdk/desktop_proxy.cpp ExpectedHash, vtable RVA, slot-2 method RVA
 

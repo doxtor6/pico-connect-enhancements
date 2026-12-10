@@ -92,7 +92,7 @@ sealed class SetupWindow : Form {
         var header=new Panel{Dock=DockStyle.Top,Height=S(104),BackColor=ControlPanel.Night};
         header.Controls.Add(new Label{Text="PICO 手势与串流增强",Font=new Font(Font.FontFamily,18,FontStyle.Bold),ForeColor=Color.White,Location=new Point(S(26),S(16)),AutoSize=true});
         header.Controls.Add(new Label{Text="按下面 4 步完成安装，大约 1 分钟。每一步都会自动检查。",ForeColor=Color.FromArgb(200,218,230),Location=new Point(S(29),S(56)),AutoSize=true});
-        header.Controls.Add(new Label{Text="v"+Payload.AppVersion+"  ·  Windows 64 位  ·  适配 PICO 互联 "+Payload.PicoVersion,ForeColor=Color.FromArgb(150,178,196),Font=new Font(Font.FontFamily,8.5f),Location=new Point(S(29),S(80)),AutoSize=true});
+        header.Controls.Add(new Label{Text="v"+Payload.AppVersion+"  ·  Windows 64 位  ·  已验证 PICO 互联 "+Payload.PicoVersion+"，其他版本自动适配",ForeColor=Color.FromArgb(150,178,196),Font=new Font(Font.FontFamily,8.5f),Location=new Point(S(29),S(80)),AutoSize=true});
 
         var footer=new Panel{Dock=DockStyle.Bottom,Height=S(58),BackColor=Color.White};
         footer.Paint+=(s,e)=>{using(var pen=new Pen(ControlPanel.Line))e.Graphics.DrawLine(pen,0,0,footer.Width,0);};
@@ -199,10 +199,10 @@ sealed class SetupWindow : Form {
     string Explain(string message){
         if(String.IsNullOrWhiteSpace(root)||!Directory.Exists(root))
             return "没有找到 PICO 互联。请先安装 PICO 互联；如果装在了其他位置，点“选择目录”找到它的安装文件夹。";
-        if(message.Contains("不兼容")||message.Contains("不匹配")){
+        if(message.Contains("无法识别")){
             string version=null;var exe=PicoExe();
             try{if(exe!=null)version=FileVersionInfo.GetVersionInfo(exe).ProductVersion;}catch{}
-            return "你的 PICO 互联"+(String.IsNullOrEmpty(version)?"":"是 "+version+"，")+"与本工具适配的 "+Payload.PicoVersion+" 不一致。为安全起见不会安装，也没有改动任何文件。\n请到“项目主页”下载适配你版本的增强，或把 PICO 互联更新到 "+Payload.PicoVersion+"。";
+            return "无法识别这个 PICO 互联"+(String.IsNullOrEmpty(version)?"":"（"+version+"）")+"的驱动或 SDK 文件，可能是文件损坏或结构变化太大。为安全起见不会安装，也没有改动任何文件。\n可以先在 PICO 互联里修复 / 重装，再重新打开本向导；仍然不行请到“项目主页”反馈你的版本号。";
         }
         if(message.Contains("不是完整的 PICO 互联安装目录"))
             return "这个文件夹不是 PICO 互联的安装目录。请选择包含 openvr_driver 文件夹的那一层（默认在 C:\\Program Files\\PICO Connect TMP）。";
@@ -240,7 +240,7 @@ sealed class SetupWindow : Form {
         bool found=compatible!=null,closed=busy.Count==0,done=phase==Phase.Done,isInstalled=done||installed!=null;
         SuspendLayout();
         // 1. Find
-        if(found)findStep.Set(StepState.Done,"已找到 PICO 互联 "+compatible.Version+"，与本工具兼容。\n"+compatible.Root);
+        if(found)findStep.Set(StepState.Done,"已找到 PICO 互联 "+compatible.Version+(compatible.Verified?"，与本工具兼容。":"。"+compatible.Summary+"如果安装后有问题，可以随时卸载恢复原版。")+"\n"+compatible.Root);
         else findStep.Set(StepState.Error,compatError+(String.IsNullOrWhiteSpace(root)?"":"\n当前目录："+root));
         browse.Enabled=!working;
         // 2. Close programs (frozen once installed in this session)
@@ -367,7 +367,10 @@ static class Program {
         if(File.Exists(AppPaths.State))return;
         AppPaths.RejectLinks(AppPaths.Home);
         if(File.Exists(AppPaths.Exe)&&isOurExe(AppPaths.Exe))File.Delete(AppPaths.Exe);
-        foreach(var item in new[]{new[]{"backups/driver.original",Payload.OriginalDriverHash},new[]{"backups/sdk.original",Payload.OriginalSdkHash}}){string file=AppPaths.Within(AppPaths.Home,item[0]);if(File.Exists(file)&&Payload.FileHash(file)==item[1])File.Delete(file);}
+        // Backups are deleted only while they are still recognisably PICO's own components.
+        string driverBackup=AppPaths.Within(AppPaths.Home,"backups/driver.original"),sdkBackup=AppPaths.Within(AppPaths.Home,"backups/sdk.original");
+        if(File.Exists(driverBackup)&&PeImage.IsPicoDriver(File.ReadAllBytes(driverBackup)))File.Delete(driverBackup);
+        if(File.Exists(sdkBackup)&&PeImage.IsPicoSdk(File.ReadAllBytes(sdkBackup)))File.Delete(sdkBackup);
         string backup=AppPaths.Within(AppPaths.Home,"backups");if(Directory.Exists(backup)&&!Directory.EnumerateFileSystemEntries(backup).Any())Directory.Delete(backup);
         if(Directory.Exists(AppPaths.Home)&&!Directory.EnumerateFileSystemEntries(AppPaths.Home).Any())Directory.Delete(AppPaths.Home);
     }

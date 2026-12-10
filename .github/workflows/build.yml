@@ -1,0 +1,77 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # The verified PICO Connect build; its driver and SDK are the installer's test fixtures.
+      # They are downloaded from PICO for the test run only and are never published.
+      PICO_INSTALLER: https://lf-streaming-archives.picoxr.com/obj/pico-streaming-public/deploy_artifacts/pico_connect_pc_swan/Windows_x64/20.6.7/20.6.7.8/PICOConnect-v20.6.7.8-win32-x64-CN.exe
+      PREVIOUS_RELEASE: https://github.com/${{ github.repository }}/releases/download/v1.5.1/PicoEnhancements.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build modules and app, run native tests
+        shell: pwsh
+        run: |
+          g++ --version
+          ./Build-All.ps1 -Compiler (Get-Command g++.exe).Source
+
+      - name: Fetch original PICO components
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force C:\pico | Out-Null
+          curl.exe -L --fail --retry 3 -o C:\pico\installer.exe $env:PICO_INSTALLER
+          7z x -y -oC:\pico\outer C:\pico\installer.exe '$PLUGINSDIR/app-64.7z' | Out-Null
+          7z x -y -oC:\pico\app 'C:\pico\outer\$PLUGINSDIR\app-64.7z' '*.dll' 'openvr_driver\bin\win64\driver_pico.dll' | Out-Null
+          Get-FileHash C:\pico\app\openvr_driver\bin\win64\driver_pico.dll, C:\pico\app\ps_pico_connect_external_sdk.dll
+          curl.exe -L --fail --retry 3 -o C:\pico\previous.exe $env:PREVIOUS_RELEASE
+
+      - name: Installer and control panel self-test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'C:\t'
+          $p = Start-Process -FilePath app\build\PicoEnhancements.exe -Wait -PassThru -ArgumentList '--self-test', 'C:\pico\app\openvr_driver\bin\win64\driver_pico.dll', 'C:\pico\app\ps_pico_connect_external_sdk.dll', $out, 'C:\pico\previous.exe'
+          $run = Get-Content (Join-Path $out 'last-package-test.txt')
+          if (Test-Path (Join-Path $run 'error.txt')) { Get-Content (Join-Path $run 'error.txt') }
+          if ($p.ExitCode -ne 0) { throw "self-test failed with exit code $($p.ExitCode)" }
+          Get-Content (Join-Path $run 'result.txt')
+
+      - name: Desktop module hook test on the original SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          g++ -O2 -static -municode -o hooktest.exe tools\hooktest.cpp
+          New-Item -ItemType Directory -Force C:\hook | Out-Null
+          Copy-Item sdk\ps_pico_connect_external_sdk.dll C:\hook\
+          Copy-Item C:\pico\app\ps_pico_connect_external_sdk.dll C:\hook\ps_pico_connect_external_sdk.codex-base.dll
+          $id = (& .\hooktest.exe C:\hook C:\pico\app | Select-Object -Last 1).Trim()
+          $status = Join-Path $env:LOCALAPPDATA "PicoHandControl\desktop-status-$id.ini"
+          Get-Content $status
+          if (-not (Select-String -Path $status -Pattern '^Hook=ready$' -Quiet)) { throw 'desktop module did not attach to the original SDK' }
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash app\build\PicoEnhancements.exe -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\app\build\SHA256SUMS.txt", "$hash  PicoEnhancements.exe`n")
+          Get-Content app\build\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PicoEnhancements
+          path: |
+            app/build/PicoEnhancements.exe
+            app/build/SHA256SUMS.txt
+          if-no-files-found: error
