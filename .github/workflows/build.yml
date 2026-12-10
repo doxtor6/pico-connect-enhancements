@@ -31,7 +31,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force C:\pico | Out-Null
-          curl.exe -L --fail --retry 3 -o C:\pico\installer.exe $env:PICO_INSTALLER
+          # PICO's CDN resets long transfers now and then: resume instead of starting over.
+          foreach ($attempt in 1..10) {
+            curl.exe -L --fail -C - --connect-timeout 30 -o C:\pico\installer.exe $env:PICO_INSTALLER
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 10) { throw 'could not download the PICO Connect installer' }
+            Start-Sleep -Seconds 10
+          }
           7z x -y -oC:\pico\outer C:\pico\installer.exe '$PLUGINSDIR/app-64.7z' | Out-Null
           7z x -y -oC:\pico\app 'C:\pico\outer\$PLUGINSDIR\app-64.7z' '*.dll' 'openvr_driver\bin\win64\driver_pico.dll' | Out-Null
           Get-FileHash C:\pico\app\openvr_driver\bin\win64\driver_pico.dll, C:\pico\app\ps_pico_connect_external_sdk.dll
