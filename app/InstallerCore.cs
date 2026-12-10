@@ -38,6 +38,8 @@ static class AppPaths {
     public const string Name="PICO 手势与串流增强";
     // Every published version carries AssemblyProduct "PICO Enhancements".
     public static bool IsOurApp(string file){try{return FileVersionInfo.GetVersionInfo(file).ProductName=="PICO Enhancements";}catch{return false;}}
+    // The application icon (app/app.ico), shared by both windows.
+    public static System.Drawing.Icon LoadIcon(){try{using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))return s==null?null:new System.Drawing.Icon(s);}catch{return null;}}
     public static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PICO Enhancements");
     public static readonly string Exe=Path.Combine(Home,"PicoEnhancements.exe");
     public static readonly string State=Path.Combine(Home,"installation.json");

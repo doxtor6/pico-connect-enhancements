@@ -86,7 +86,7 @@ sealed class SetupWindow : Form {
         testing=test;autoAction=action;
         using(var g=CreateGraphics())scale=g.DpiX/96f;
         AutoScaleMode=AutoScaleMode.None;Font=new Font("Microsoft YaHei UI",10);ForeColor=ControlPanel.Ink;BackColor=ControlPanel.Canvas;
-        Text=AppPaths.Name+" "+Payload.AppVersion+" · 安装向导";ClientSize=new Size(S(880),S(720));MinimumSize=new Size(S(760),S(600));
+        Text=AppPaths.Name+" "+Payload.AppVersion+" · 安装向导";var appIcon=AppPaths.LoadIcon();if(appIcon!=null)Icon=appIcon;ClientSize=new Size(S(880),S(720));MinimumSize=new Size(S(760),S(600));
         StartPosition=FormStartPosition.CenterScreen;
 
         var header=new Panel{Dock=DockStyle.Top,Height=S(104),BackColor=ControlPanel.Night};

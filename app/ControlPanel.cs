@@ -131,7 +131,7 @@ sealed class ControlPanel : Form {
         directory=path; testing=test;
         using(var g=CreateGraphics()) scale=g.DpiX/96f;
         AutoScaleMode=AutoScaleMode.None; Font=new Font("Microsoft YaHei UI",10); ForeColor=Ink; BackColor=Canvas;
-        Text=AppPaths.Name+" "+Payload.AppVersion+" · 控制面板"; ClientSize=new Size(S(960),S(800)); MinimumSize=new Size(S(860),S(640));
+        Text=AppPaths.Name+" "+Payload.AppVersion+" · 控制面板";var appIcon=AppPaths.LoadIcon();if(appIcon!=null)Icon=appIcon; ClientSize=new Size(S(960),S(800)); MinimumSize=new Size(S(860),S(640));
         StartPosition=FormStartPosition.CenterScreen;
 
         // Header: title, live driver status, master switch.

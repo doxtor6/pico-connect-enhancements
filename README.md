@@ -1,3 +1,5 @@
+<img src="docs/images/logo.png" width="96" align="right" alt="logo">
+
 # PICO 手势与串流增强
 
 适用于 **PICO 互联（PICO Connect）** 的社区增强工具，改进 PC VR 中的裸手手势操作与桌面串流。
