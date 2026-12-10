@@ -5,6 +5,11 @@ on:
     branches: ['**']
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Publish a release with this tag after the tests pass (e.g. v1.6.0). Leave empty to only build.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -83,9 +88,9 @@ jobs:
             app/build/SHA256SUMS.txt
           if-no-files-found: error
 
-  # A version tag publishes the exe that just passed the tests above.
+  # A version tag, or a manual run with a release tag, publishes the exe that just passed the tests above.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: windows
     runs-on: ubuntu-latest
     permissions:
@@ -99,8 +104,13 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          test -f "docs/releases/$TAG.md"
+          test -f "docs/releases/$TAG.md" && test -f "docs/releases/$TAG.title"
           (cd dist && sha256sum -c SHA256SUMS.txt)
-          gh release create "$TAG" dist/PicoEnhancements.exe dist/SHA256SUMS.txt --verify-tag --title "${TAG#v} · 默认兼容新版 PICO 互联" --notes-file "docs/releases/$TAG.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # The release was drafted by hand: attach the tested files to it.
+            gh release upload "$TAG" dist/PicoEnhancements.exe dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist/PicoEnhancements.exe dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "$(head -n 1 "docs/releases/$TAG.title")" --notes-file "docs/releases/$TAG.md"
+          fi
